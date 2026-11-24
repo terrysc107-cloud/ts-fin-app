@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const LINKS: [string, string][] = [
   ["/", "Home"],
+  ["/business", "Businesses"],
   ["/transactions", "Spending"],
   ["/reports", "Reports"],
   ["/assets", "Assets"],

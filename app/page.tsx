@@ -8,6 +8,8 @@ import { HqSections } from "@/components/money/HqSections";
 import { ConnectBank } from "@/components/money/ConnectBank";
 import { BudgetSection } from "@/components/money/Budget";
 import { AppNav } from "@/components/AppNav";
+import { BusinessPulse } from "@/components/command/CommandCenterView";
+import { getCommandCenter } from "@/lib/command-center";
 
 export const dynamic = "force-dynamic";
 
@@ -165,7 +167,7 @@ async function settle<T>(p: Promise<T>): Promise<{ data: T | null; error: string
 
 export default async function Page() {
   const now = new Date();
-  const [money, budget, hq] = await Promise.all([settle(getMoneyView(now)), settle<BudgetView>(getBudgetView(now)), settle<Hq>(getHq())]);
+  const [money, budget, hq, command] = await Promise.all([settle(getMoneyView(now)), settle<BudgetView>(getBudgetView(now)), settle<Hq>(getHq()), settle(getCommandCenter(now))]);
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", timeZone: "America/New_York" });
 
   return (
@@ -174,7 +176,7 @@ export default async function Page() {
         <header className="flex items-end justify-between">
           <div>
             <p className="text-sm text-[var(--m-muted)]">Where you stand</p>
-            <h1 className="text-xl font-semibold">Terry HQ</h1>
+            <h1 className="text-xl font-semibold">North Star Command Center</h1>
           </div>
           <p className="text-sm text-[var(--m-muted)]">
             {now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/New_York" })}
@@ -183,12 +185,20 @@ export default async function Page() {
 
         <AppNav current="/" />
         <nav className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 text-xs text-[var(--m-muted)] [scrollbar-width:none]" aria-label="On this page">
-          {[["#budget", "Budget"], ["#money", "Money"], ["#today", "Today"], ["#ventures", "Ventures"]].map(([href, label]) => (
+          {[["#business", "Business"], ["#budget", "Budget"], ["#money", "Money"], ["#today", "Today"], ["#ventures", "Ventures"]].map(([href, label]) => (
             <a key={href} href={href} className="shrink-0 rounded-full border border-[var(--m-line)] px-3 py-1 active:scale-[0.98]">
               {label}
             </a>
           ))}
         </nav>
+
+        <section id="business" className="mb-6 scroll-mt-20" aria-labelledby="business-pulse-heading">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 id="business-pulse-heading" className="text-lg font-semibold">Business Pulse</h2>
+            <Link href="/business" className="inline-flex items-center gap-1 text-sm font-medium text-[var(--m-accent)]">Full command center <ArrowRight size={15} /></Link>
+          </div>
+          {command.data ? <BusinessPulse data={command.data} compactView /> : <p className="money-card p-5 text-sm text-[var(--m-muted)]">Business sources are unavailable: {command.error}</p>}
+        </section>
 
         <div id="budget" className="mb-4 scroll-mt-20">
           {budget.data ? (

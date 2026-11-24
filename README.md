@@ -13,6 +13,19 @@ This repo is the course artifact for **Building Real Apps with Claude Code** —
 - **AI Analysis** — Claude analyzes your last 90 days and generates a financial report on every sync
 - **Dashboard** — spending charts, category breakdown, subscription detection, AI chat, CSV export
 - **Python sync** — one command pulls the latest transactions and regenerates the dashboard
+- **Unified command center** — `/business` combines ATS, SPD Cert Prep, LTS Lead Testing, rentals, and read-only Postiz analytics without hiding connector failures behind zeroes
+
+## Command center architecture and sources of truth
+
+`lib/command-center.ts` is a server-only aggregation boundary. Each connector loads independently and returns `live`, `partial`, `needs_connection`, or `error`, with source and freshness metadata. Missing values remain `null`; a real zero is shown only when a live source returns no matching rows. Connector failures do not block finance or other businesses.
+
+- **Finances + LTS Lead Testing:** the existing North Star Supabase project is authoritative.
+- **ATS:** a separate Supabase project, queried server-side without selecting student or lead PII.
+- **SPD Cert Prep:** the latest row in `public.metrics_snapshots`.
+- **Social:** Postiz public API, read-only, with responses cached for at least one hour.
+- **LTS rentals:** Isabel's separate Supabase portal. It is read-only and requires a portal user access token (or a purpose-built read-only integration user). Without one, the UI explicitly requests connection and shows only the North Star property count/value fallback—never local occupancy or rent estimates.
+
+Copy the connector names from `.env.local.example` into `.env.local` and supply credentials from each source. `ATS_DASHBOARD_URL`, `SPD_DASHBOARD_URL`, and `LTS_LEAD_TESTING_URL` are optional detail links. `LTS_RENTAL_ACCESS_TOKEN` is optional, but live rental operations remain unavailable without it. Keep every key/token server-side and in the deployment secret store. Never copy changing live values into Git; the dashboard reads source systems at request time.
 
 ---
 
