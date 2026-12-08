@@ -83,7 +83,20 @@ export type Txn = {
   entity?: string | null;
   /** From transactions_tagged. Wins over the category match. */
   budget_key?: string | null;
+  /** Explicit one-off/reimbursement tags stay out of recurring budget spend. */
+  domain_tag?: string | null;
+  note?: string | null;
 };
+
+const ONE_OFF_TAGS = new Set(["one_off", "nonrecurring", "reimbursement", "reimbursable", "family_reimbursement"]);
+
+function isOneOff(t: Txn) {
+  return (
+    SKIP_DETAILED.has(t.category_detailed ?? "") ||
+    (!!t.domain_tag && ONE_OFF_TAGS.has(t.domain_tag.toLowerCase())) ||
+    (!!t.note && /\b(reimburs(?:e|ed|ement|able)?|one[- ]off|non[- ]?recurring)\b/i.test(t.note))
+  );
+}
 
 export type BudgetLine = {
   key: string;
@@ -111,7 +124,7 @@ export function computeBudget(txns: Txn[], personalAccountIds: Set<string>, toda
     // Entity override wins over the account's default; without one, the account decides.
     if (t.entity ? t.entity !== "personal" : !personalAccountIds.has(t.account_id)) continue;
     if (isStalePending(t, today)) continue;
-    if (SKIP_PRIMARY.has(t.category_primary ?? "") || SKIP_DETAILED.has(t.category_detailed ?? "")) continue;
+    if (SKIP_PRIMARY.has(t.category_primary ?? "") || isOneOff(t)) continue;
     const merchant = t.merchant_name ?? t.name ?? "Unknown";
     const line = (t.budget_key && lines0.find((l) => l.key === t.budget_key)) || lines0.find((l) => l.match(t.category_detailed ?? "", merchant));
     if (!line) continue;

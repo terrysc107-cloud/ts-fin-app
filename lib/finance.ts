@@ -31,7 +31,7 @@ export async function getBudgetView(now = new Date()) {
     sb.from("plaid_accounts").select("account_id,account_name,mask,account_type,account_subtype,current_balance,limit_balance,last_updated"),
     sb
       .from("transactions_tagged")
-      .select("account_id,date,merchant_name,name,amount,pending,category_primary,category_detailed,entity,budget_key")
+      .select("account_id,date,merchant_name,name,amount,pending,category_primary,category_detailed,entity,budget_key,domain_tag,note")
       .gte("date", monthStart)
       .limit(5000),
     businessMasks(sb),

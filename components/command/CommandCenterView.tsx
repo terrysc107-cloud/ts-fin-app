@@ -40,6 +40,40 @@ export function BusinessPulse({ data, compactView = false }: { data: CommandCent
   </div>;
 }
 
+export function BusinessPulseSummary({ data }: { data: CommandCenter }) {
+  const sources = [
+    { label: "ATS", source: data.ats, metric: number(data.ats.metrics.activeEnrollments), metricLabel: "active" },
+    { label: "SPD", source: data.spd, metric: number(data.spd.metrics.truePaid), metricLabel: "paid" },
+    { label: "Lead Testing", source: data.leadTesting, metric: number(data.leadTesting.metrics.openJobs), metricLabel: "open jobs" },
+    { label: "Rentals", source: data.rentals, metric: number(data.rentals.metrics.propertyCount), metricLabel: "properties" },
+  ];
+  const issues = sources.filter(({ source }) => source.status !== "live").length;
+  return (
+    <section className="money-card p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-[var(--m-muted)]">Business pulse</p>
+          <h2 className="mt-1 text-lg font-semibold">{issues ? `${issues} source${issues === 1 ? "" : "s"} need attention` : "All four businesses reporting"}</h2>
+        </div>
+        <Link href="/business" className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-[var(--m-accent)]">
+          Open <ArrowRight size={15} />
+        </Link>
+      </div>
+      <ul className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        {sources.map(({ label, source, metric, metricLabel }) => (
+          <li key={label} className="rounded-xl border border-[var(--m-line)] px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full" style={{ background: statusColor[source.status] }} aria-hidden="true" />
+              <span className="font-medium">{label}</span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--m-muted)]">{metric} {metricLabel}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function CommandCenterView({ data }: { data: CommandCenter }) {
   return <>
     <section aria-labelledby="pulse-heading"><h2 id="pulse-heading" className="mb-3 text-lg font-semibold">Business pulse</h2><BusinessPulse data={data} /></section>

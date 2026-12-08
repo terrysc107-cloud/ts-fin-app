@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -27,6 +25,12 @@
     color: var(--text-primary);
     font-family: 'Inter', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #0e8a62;
   }
 
   /* Scrollbar styling */
@@ -158,6 +162,7 @@
   --m-shadow: 0 1px 2px rgb(30 41 59 / 0.06), 0 8px 24px -12px rgb(30 41 59 / 0.18);
   background: var(--m-bg);
   color: var(--m-ink);
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   .money {
@@ -173,10 +178,61 @@
     --m-alert: #f47a92;
     --m-alert-soft: #3d1a22;
     --m-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
   }
 }
 .money-card {
   background: var(--m-card);
   border-radius: 20px;
   box-shadow: var(--m-shadow);
+}
+
+.money-bottom-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--m-line);
+  background: color-mix(in srgb, var(--m-card) 92%, transparent);
+  padding: 0.4rem max(0.5rem, env(safe-area-inset-right)) max(0.4rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+  backdrop-filter: blur(18px);
+}
+.money-bottom-link {
+  display: flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  border-radius: 0.8rem;
+  color: var(--m-muted);
+  font-size: 0.7rem;
+  font-weight: 650;
+  flex-direction: column;
+  cursor: pointer;
+}
+.money-bottom-link[aria-current="page"] {
+  color: var(--m-accent);
+  background: var(--m-accent-soft);
+}
+.money-more-link {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.65rem;
+  border-radius: 0.75rem;
+  padding: 0 0.75rem;
+  color: var(--m-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.money-more-link:hover { background: var(--m-accent-soft); color: var(--m-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

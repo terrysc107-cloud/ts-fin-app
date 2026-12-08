@@ -1,4 +1,5 @@
-import { Utensils } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Utensils } from "lucide-react";
 import { FIXED_RENT, type BudgetLine } from "@/lib/budget";
 import type { BudgetView } from "@/lib/finance";
 
@@ -102,6 +103,44 @@ export function BudgetSection({ b, monthLabel }: { b: BudgetView; monthLabel: st
         The tick on each bar is where spending should be by today. Rent ({usd(FIXED_RENT)}), taxes and transfers aren&apos;t counted. Card
         transactions through {b.through ?? "unknown"}; banks update overnight.
       </p>
+    </section>
+  );
+}
+
+/** Compact home summary. Full line-by-line detail and editing live on /budget. */
+export function BudgetSummary({ b, monthLabel }: { b: BudgetView; monthLabel: string }) {
+  const budgeted = b.lines.filter((l) => !l.watch);
+  const spent = budgeted.reduce((sum, line) => sum + line.spent, 0);
+  const left = b.totalBudget - spent;
+  const exceptions = [...b.lines]
+    .filter((line) => line.status === "over" || (line.watch && line.spent > 0))
+    .sort((a, z) => z.spent - a.spent);
+  const top = exceptions[0] ?? [...budgeted].sort((a, z) => z.spent / Math.max(z.budget, 1) - a.spent / Math.max(a.budget, 1))[0];
+  const status = left < 0 ? "over" : spent > b.monthPace * 1.1 ? "ahead" : "ok";
+  const statusTone = TONE[status];
+
+  return (
+    <section className="money-card p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-[var(--m-muted)]">{monthLabel} budget</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
+            {usd(Math.abs(left))} <span className="text-base font-normal text-[var(--m-muted)]">{left >= 0 ? "left" : "over"}</span>
+          </p>
+        </div>
+        <span className="rounded-full px-2.5 py-1 text-xs font-semibold" style={{ color: statusTone.fg, background: statusTone.bg }}>
+          {status === "ok" ? "On pace" : status === "ahead" ? "Running high" : "Over budget"}
+        </span>
+      </div>
+      <Bar spent={spent} budget={b.totalBudget} pacePct={(b.day / b.daysInMonth) * 100} status={status} />
+      {top && (
+        <p className="mt-3 text-sm text-[var(--m-muted)]">
+          <span className="font-medium text-[var(--m-ink)]">Watch:</span> {top.label} is at {usd(top.spent)} of {usd(top.budget)}.
+        </p>
+      )}
+      <Link href="/budget" className="mt-4 inline-flex min-h-11 items-center gap-1 font-semibold text-[var(--m-accent)]">
+        Review budget <ArrowRight size={16} />
+      </Link>
     </section>
   );
 }

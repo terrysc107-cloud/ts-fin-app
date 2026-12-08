@@ -10,7 +10,7 @@ export const usd = (n: number, cents = false) =>
 export function Shell({ current, kicker, title, aside, children }: { current: string; kicker: string; title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={`money min-h-[100dvh] ${outfit.className}`}>
-      <div className="mx-auto max-w-xl px-4 pb-16 pt-8 md:max-w-3xl">
+      <div className="mx-auto max-w-xl px-4 pb-28 pt-8 md:max-w-3xl md:pb-16">
         <header className="flex items-end justify-between gap-3">
           <div>
             <p className="text-sm text-[var(--m-muted)]">{kicker}</p>

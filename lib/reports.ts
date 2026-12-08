@@ -6,18 +6,29 @@ export type ReportRow = {
   name: string | null;
   amount: number | string;
   category_primary: string | null;
+  category_detailed: string | null;
   domain_tag: string;
   entity: string;
   budget_key: string | null;
+  note: string | null;
   flags: { direction?: string } | null;
 };
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
+const ONE_OFF_TAGS = new Set(["one_off", "nonrecurring", "reimbursement", "reimbursable", "family_reimbursement"]);
+
+function isOneOff(r: ReportRow) {
+  return (
+    r.category_detailed === "GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT" ||
+    (!!r.domain_tag && ONE_OFF_TAGS.has(r.domain_tag.toLowerCase())) ||
+    (!!r.note && /\b(reimburs(?:e|ed|ement|able)?|one[- ]off|non[- ]?recurring)\b/i.test(r.note))
+  );
+}
 
 /** Same rule as lib/money.ts isSpend, on a transactions_tagged row. Pending rows have no flags: treat + as outflow. */
 export function isSpendRow(r: ReportRow) {
   const dir = r.flags?.direction ?? (num(r.amount) > 0 ? "outflow" : "inflow");
-  return dir === "outflow" && r.domain_tag !== "internal_transfer" && r.domain_tag !== "debt_service" && num(r.amount) > 0;
+  return dir === "outflow" && r.domain_tag !== "internal_transfer" && r.domain_tag !== "debt_service" && !isOneOff(r) && num(r.amount) > 0;
 }
 
 /** Terry's budget line if he set one, else Plaid's primary category, prettified. */

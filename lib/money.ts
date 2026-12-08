@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const CLIENT_ID = "a1000000-0000-0000-0000-000000000001";
 
-type Account = {
+export type Account = {
   account_id: string;
   account_name: string | null;
   mask: string | null;
@@ -18,14 +18,59 @@ type Account = {
   last_updated: string | null;
 };
 
-type SpendRow = {
-  public_transaction_id: string;
+export type SpendRow = {
+  id: string;
+  account_id: string;
   date: string;
+  name: string | null;
   merchant_name: string | null;
   amount: number | string;
+  entity: string | null;
   domain_tag: string | null;
+  category_detailed: string | null;
+  note: string | null;
   flags: { direction?: string } | null;
 };
+
+export type AccountEntity = "personal" | "ats" | "lts" | "sag" | "unclassified";
+
+const REVIEWED_BUSINESS_ENTITIES = new Map<string, Exclude<AccountEntity, "personal" | "unclassified">>([
+  ["1000", "ats"],
+  ["0955", "ats"],
+  ["1110", "lts"],
+  ["6450", "lts"],
+  ["2196", "sag"],
+]);
+
+/** Database mappings win; the reviewed seed remains a fail-safe if that table is partial. */
+export function accountEntityMap(rows: { mask: string; entity: string }[]) {
+  const map = new Map<string, AccountEntity>(REVIEWED_BUSINESS_ENTITIES);
+  for (const row of rows) {
+    if (row.mask && ["ats", "lts", "sag"].includes(row.entity)) map.set(row.mask, row.entity as AccountEntity);
+  }
+  return map;
+}
+
+/** Unknown accounts with explicit business naming are quarantined instead of called personal. */
+export function classifyAccount(a: Account, entities: Map<string, AccountEntity>): AccountEntity {
+  const mapped = a.mask ? entities.get(a.mask) : null;
+  if (mapped) return mapped;
+  const label = a.account_name ?? "";
+  return /\b(business|bus|llc|corporate|ats|lts|sag)\b/i.test(label) ? "unclassified" : "personal";
+}
+
+export function partitionAccounts(accounts: Account[], entities: Map<string, AccountEntity>) {
+  const personal: Account[] = [];
+  const business: Account[] = [];
+  const unclassified: Account[] = [];
+  for (const account of accounts) {
+    const entity = classifyAccount(account, entities);
+    if (entity === "personal") personal.push(account);
+    else if (entity === "unclassified") unclassified.push(account);
+    else business.push(account);
+  }
+  return { personal, business, unclassified };
+}
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
 
@@ -104,6 +149,22 @@ export function isSpend(r: SpendRow) {
   );
 }
 
+const ONE_OFF_TAGS = new Set(["one_off", "nonrecurring", "reimbursement", "reimbursable", "family_reimbursement"]);
+
+/**
+ * Keep reimbursable and other explicitly non-recurring charges visible without
+ * letting them inflate the recurring lifestyle-spend comparison. Tax payments
+ * follow the same treatment as the budget view and stay available for review.
+ */
+export function oneOffReason(r: Pick<SpendRow, "category_detailed" | "domain_tag" | "note">): string | null {
+  if (r.category_detailed === "GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT") return "Tax payment";
+  if (r.domain_tag && ONE_OFF_TAGS.has(r.domain_tag.toLowerCase())) return "One-off or reimbursable charge";
+  if (r.note && /\b(reimburs(?:e|ed|ement|able)?|one[- ]off|non[- ]?recurring)\b/i.test(r.note)) {
+    return "One-off or reimbursable charge";
+  }
+  return null;
+}
+
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 const monthName = (d: Date) => d.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
@@ -115,13 +176,17 @@ export function easternToday(now = new Date()): Date {
 }
 
 /** Yesterday's spend, and month-to-date through yesterday vs the same days last month. */
+export function personalSpendRows(rows: SpendRow[], duplicateIds: Set<string>) {
+  return rows.filter((row) => !duplicateIds.has(row.account_id) && row.entity === "personal");
+}
+
 export function spendPace(rows: SpendRow[], today: Date) {
   const yesterday = addDays(today, -1);
   const monthStart = new Date(Date.UTC(yesterday.getUTCFullYear(), yesterday.getUTCMonth(), 1));
   const priorStart = new Date(Date.UTC(yesterday.getUTCFullYear(), yesterday.getUTCMonth() - 1, 1));
   const priorEnd = new Date(Math.min(addDays(priorStart, yesterday.getUTCDate() - 1).getTime(), addDays(monthStart, -1).getTime()));
 
-  const spend = rows.filter(isSpend);
+  const spend = rows.filter((row) => isSpend(row) && !oneOffReason(row));
   const total = (lo: Date, hi: Date) =>
     spend.filter((r) => r.date >= iso(lo) && r.date <= iso(hi)).reduce((s, r) => s + num(r.amount), 0);
   const yRows = spend.filter((r) => r.date === iso(yesterday)).sort((a, b) => num(b.amount) - num(a.amount));
@@ -146,17 +211,18 @@ export async function computeMoneyView(sb: SupabaseClient<any, any, any>, now = 
   const yesterday = addDays(today, -1);
   const fetchFrom = iso(new Date(Date.UTC(yesterday.getUTCFullYear(), yesterday.getUTCMonth() - 1, 1)));
 
-  const [accountsRes, propsRes, manualRes, snapsRes, latestTxRes, itemsRes, handRes] = await Promise.all([
+  const [accountsRes, propsRes, manualRes, snapsRes, latestTxRes, itemsRes, handRes, entitiesRes] = await Promise.all([
     sb.from("plaid_accounts").select("account_id,account_name,mask,account_type,account_subtype,current_balance,limit_balance,last_updated"),
     sb.from("properties").select("address,current_value,debt_balance,debt_in_plaid,last_updated").eq("client_id", CLIENT_ID),
     sb.from("investment_accounts").select("account_name,current_balance,in_plaid").eq("client_id", CLIENT_ID),
-    sb.from("net_worth_snapshots").select("snapshot_date,net_worth,cash_available,total_debt").eq("client_id", CLIENT_ID).order("snapshot_date"),
+    sb.from("net_worth_snapshots").select("snapshot_date,net_worth,cash_available,total_debt,notes").eq("client_id", CLIENT_ID).order("snapshot_date"),
     sb.from("transactions").select("date").order("date", { ascending: false }).limit(1),
     sb.from("plaid_tokens").select("item_id", { count: "exact", head: true }),
     // Hand-entered accounts (Citi, Apple Card, PFCU 6450). Once Plaid links one, plaid_account_id is set and it drops out here.
     sb.from("manual_accounts").select("id,name,kind,entity,balance,limit_balance,updated_at").is("plaid_account_id", null),
+    sb.from("account_entities").select("mask,entity"),
   ]);
-  for (const r of [accountsRes, propsRes, manualRes, snapsRes, latestTxRes, itemsRes]) if (r.error) throw new Error(r.error.message);
+  for (const r of [accountsRes, propsRes, manualRes, snapsRes, latestTxRes, itemsRes, entitiesRes]) if (r.error) throw new Error(r.error.message);
   // manual_accounts may not exist yet (migration pending): treat as none.
   const hand = (handRes.error ? [] : handRes.data ?? []) as { id: string; name: string; kind: string; entity: string; balance: number | string; limit_balance: number | string | null; updated_at: string }[];
 
@@ -164,8 +230,8 @@ export async function computeMoneyView(sb: SupabaseClient<any, any, any>, now = 
   const rows: SpendRow[] = [];
   for (;;) {
     const { data, error } = await sb
-      .from("categorized_transactions")
-      .select("public_transaction_id,date,merchant_name,amount,domain_tag,flags")
+      .from("transactions_tagged")
+      .select("id,account_id,date,name,merchant_name,amount,entity,domain_tag,category_detailed,note,flags")
       .gte("date", fetchFrom)
       .order("date", { ascending: false })
       .order("id")
@@ -178,41 +244,74 @@ export async function computeMoneyView(sb: SupabaseClient<any, any, any>, now = 
   const all = accountsRes.data as Account[];
   const dupIds = duplicateAccountIds(all);
   const accounts = all.filter((a) => !dupIds.has(a.account_id));
-  const s = summarizeAccounts([...accounts, ...hand.map(manualAsAccount)]);
+  const entities = accountEntityMap((entitiesRes.data ?? []) as { mask: string; entity: string }[]);
+  const partitioned = partitionAccounts(accounts, entities);
+  const combined = summarizeAccounts([...accounts, ...hand.map(manualAsAccount)]);
+  const personalManual = hand.filter((m) => m.entity === "personal").map(manualAsAccount);
+  const businessManual = hand.filter((m) => m.entity !== "personal").map(manualAsAccount);
+  const personal = summarizeAccounts([...partitioned.personal, ...personalManual]);
+  const business = summarizeAccounts([...partitioned.business, ...businessManual]);
+  const scopedSpend = personalSpendRows(rows, dupIds);
 
   const properties = propsRes.data ?? [];
   const realEstateValue = properties.reduce((t, p) => t + num(p.current_value), 0);
   // debt_in_plaid: the property's debt is a Plaid account already counted above (the 58th St HELOC).
   const mortgages = properties.filter((p) => !p.debt_in_plaid).reduce((t, p) => t + num(p.debt_balance), 0);
   const manualInvest = (manualRes.data ?? []).filter((m) => !m.in_plaid).reduce((t, m) => t + num(m.current_balance), 0);
-  const investments = s.invest + manualInvest;
+  const investments = combined.invest + manualInvest;
 
-  const grossAssets = s.cash + investments + realEstateValue;
-  const totalDebt = s.cardBalance + s.locBalance + s.loans + mortgages;
+  const grossAssets = combined.cash + investments + realEstateValue;
+  const totalDebt = combined.cardBalance + combined.locBalance + combined.loans + mortgages;
   const netWorth = grossAssets - totalDebt;
 
-  const balancesAsOf = accounts.map((a) => a.last_updated).filter(Boolean).sort().pop() ?? null;
+  const balanceDates = accounts.map((a) => a.last_updated).filter((d): d is string => !!d).sort();
+  const balancesAsOf = balanceDates[0] ?? null;
+  const newestBalanceAsOf = balanceDates.at(-1) ?? null;
   const propertyValuesAsOf = properties.map((p) => p.last_updated).filter(Boolean).sort()[0] ?? null;
+  const staleCutoff = now.getTime() - 48 * 3_600_000;
+  const staleAccounts = accounts.filter((a) => !a.last_updated || new Date(a.last_updated).getTime() < staleCutoff);
+  const missingBalanceAccounts = accounts.filter((a) => a.current_balance === null);
+  const missingPropertyValues = properties.filter((p) => p.current_value === null);
+  const isComplete = accounts.length > 0 && properties.length > 0 && missingBalanceAccounts.length === 0 && missingPropertyValues.length === 0;
+  const reviewedExceptions = scopedSpend
+    .map((row) => ({ row, reason: oneOffReason(row) }))
+    .filter(({ row, reason }) => row.note || reason)
+    .sort((a, b) => b.row.date.localeCompare(a.row.date) || Number(b.row.amount) - Number(a.row.amount))
+    .slice(0, 4)
+    .map(({ row, reason }) => ({
+      id: row.id,
+      date: row.date,
+      merchant: row.merchant_name ?? row.name ?? "Transaction",
+      amount: num(row.amount),
+      note: row.note,
+      reason: reason ?? "Reviewed transaction",
+      reviewed: !!row.note,
+    }));
 
   return {
     asOf: iso(today),
     netWorth,
     grossAssets,
     totalDebt,
-    cash: s.cash,
+    cash: combined.cash,
+    personalCash: personal.cash,
+    businessCash: business.cash,
     investments,
     realEstateValue,
     mortgages,
-    cards: s.cards,
-    cardBalance: s.cardBalance,
-    cardUtilization: s.cardUtilization,
-    cardLimitedBalance: s.cardLimitedBalance,
-    cardLimit: s.cardLimit,
-    locBalance: s.locBalance,
-    locLimit: s.locLimit,
-    locUtilization: s.locUtilization,
-    loans: s.loans,
-    ...spendPace(rows, today),
+    cards: personal.cards,
+    cardBalance: personal.cardBalance,
+    cardUtilization: personal.cardUtilization,
+    cardLimitedBalance: personal.cardLimitedBalance,
+    cardLimit: personal.cardLimit,
+    locBalance: personal.locBalance,
+    locLimit: personal.locLimit,
+    locUtilization: personal.locUtilization,
+    loans: personal.loans,
+    businessCardBalance: business.cardBalance,
+    businessLoans: business.locBalance + business.loans,
+    ...spendPace(scopedSpend, today),
+    reviewedExceptions,
     snapshots: (snapsRes.data ?? []).map((r) => ({ date: r.snapshot_date as string, netWorth: num(r.net_worth) })),
     // Last snapshot from before today, for "since yesterday".
     previous: (() => {
@@ -221,8 +320,18 @@ export async function computeMoneyView(sb: SupabaseClient<any, any, any>, now = 
     })(),
     freshness: {
       balancesAsOf,
+      newestBalanceAsOf,
       transactionsThrough: (latestTxRes.data?.[0]?.date as string) ?? null,
       propertyValuesAsOf,
+    },
+    quality: {
+      isComplete,
+      staleAccountCount: staleAccounts.length,
+      staleAccountNames: staleAccounts.slice(0, 4).map((a) => `${a.account_name ?? "Account"}${a.mask ? ` •${a.mask}` : ""}`),
+      missingBalanceCount: missingBalanceAccounts.length,
+      missingPropertyValueCount: missingPropertyValues.length,
+      unclassifiedAccountCount: partitioned.unclassified.length,
+      unclassifiedAccountNames: partitioned.unclassified.map((a) => `${a.account_name ?? "Account"}${a.mask ? ` •${a.mask}` : ""}`),
     },
     manualAccounts: hand.map((m) => ({ ...m, balance: num(m.balance), limit_balance: m.limit_balance === null ? null : num(m.limit_balance) })),
     duplicateAccountsHidden: dupIds.size,
@@ -233,6 +342,7 @@ export async function computeMoneyView(sb: SupabaseClient<any, any, any>, now = 
 
 /** Row for public.net_worth_snapshots (upserted on client_id + snapshot_date). */
 export function snapshotRow(v: MoneyView) {
+  if (!v.quality.isComplete) throw new Error("Refusing to write an incomplete net-worth snapshot");
   return {
     client_id: CLIENT_ID,
     snapshot_date: v.asOf,
@@ -242,6 +352,6 @@ export function snapshotRow(v: MoneyView) {
     real_estate_debt: v.mortgages,
     portfolio_value: v.investments,
     cash_available: v.cash,
-    notes: `auto (hq-push): Plaid balances + manual property values as of ${v.freshness.propertyValuesAsOf}`,
+    notes: `auto (hq-push); scope=combined-v1; Plaid balances + manual property values as of ${v.freshness.propertyValuesAsOf}`,
   };
 }

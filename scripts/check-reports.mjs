@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { byCategory, byEntity, byMerchant, samePoint, trend } from "../lib/reports.ts";
 
-const r = (o) => ({ date: "2026-10-05", merchant_name: "X", name: null, category_primary: "FOOD_AND_DRINK", domain_tag: "personal_lifestyle", entity: "personal", budget_key: null, flags: { direction: "outflow" }, ...o });
+const r = (o) => ({ date: "2026-10-05", merchant_name: "X", name: null, category_primary: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_RESTAURANT", domain_tag: "personal_lifestyle", entity: "personal", budget_key: null, note: null, flags: { direction: "outflow" }, ...o });
 const rows = [
   r({ amount: 100 }),
   r({ amount: 50, budget_key: "dining" }), // budget line wins over Plaid category
@@ -12,6 +12,8 @@ const rows = [
   r({ amount: 20, date: "2026-09-03" }),
   r({ amount: 40, date: "2026-09-20" }),
   r({ amount: 7, flags: null, pending: true }), // pending row has no flags: positive = outflow
+  r({ amount: 500, category_primary: "GOVERNMENT_AND_NON_PROFIT", category_detailed: "GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT", domain_tag: "tax_legal" }), // visible exception, not recurring spend
+  r({ amount: 250, note: "One-off family reimbursement expected" }), // reviewed one-off, not recurring spend
 ];
 
 assert.deepEqual(byCategory(rows), [{ key: "Home improvement", total: 300 }, { key: "Food and drink", total: 167 }, { key: "dining", total: 50 }]);
